@@ -94,6 +94,46 @@ class AiAssistantService(
         return sendChatCompletion(systemPrompt, userPrompt)
     }
 
+    suspend fun recognizeHandwritingFromImage(imageBase64: String): Result<String> {
+        if (imageBase64.isBlank()) {
+            return Result.failure(IllegalStateException("图片数据为空，无法识别。"))
+        }
+
+        val systemPrompt = """
+            你是一个高精度的手写笔记识别与整理助手。
+            请准确识别图片中的全部手写文字（包括中文、英文、数字、公式或符号），并按以下规则输出：
+            1. 尽量保留原笔记的层级结构（标题、分点列表、编号、段落）。
+            2. 若有涂改或字迹模糊无法辨认的词，请标注 [模糊]，不要凭空编造。
+            3. 直接输出识别后的 Markdown 文本，不要额外寒暄。
+        """.trimIndent()
+
+        val userContent = JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "text")
+                put("text", "请识别这张手写笔记图片中的全部文字内容并整理为清晰的文本。")
+            })
+            put(JSONObject().apply {
+                put("type", "image_url")
+                put("image_url", JSONObject().apply {
+                    put("url", "data:image/jpeg;base64,$imageBase64")
+                })
+            })
+        }
+
+        val messages = JSONArray().apply {
+            put(JSONObject().apply {
+                put("role", "system")
+                put("content", systemPrompt)
+            })
+            put(JSONObject().apply {
+                put("role", "user")
+                put("content", userContent)
+            })
+        }
+
+        return executeChatRequest(messages)
+    }
+
     private fun formatNotesForPrompt(notes: List<NoteEntity>): String {
         return notes.mapIndexed { index, note ->
             val title = note.title.ifBlank { "无标题笔记 #${note.id}" }
@@ -105,6 +145,22 @@ class AiAssistantService(
     private suspend fun sendChatCompletion(
         systemPrompt: String,
         userPrompt: String
+    ): Result<String> {
+        val messages = JSONArray().apply {
+            put(JSONObject().apply {
+                put("role", "system")
+                put("content", systemPrompt)
+            })
+            put(JSONObject().apply {
+                put("role", "user")
+                put("content", userPrompt)
+            })
+        }
+        return executeChatRequest(messages)
+    }
+
+    private suspend fun executeChatRequest(
+        messages: JSONArray
     ): Result<String> = withContext(Dispatchers.IO) {
         val config = settingsStore.loadConfig()
         if (!config.isConfigured) {
@@ -115,17 +171,6 @@ class AiAssistantService(
 
         try {
             val endpoint = "${config.baseUrl.trimEnd('/')}/chat/completions"
-            val messages = JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "system")
-                    put("content", systemPrompt)
-                })
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("content", userPrompt)
-                })
-            }
-
             val payload = JSONObject().apply {
                 put("model", config.model)
                 put("messages", messages)

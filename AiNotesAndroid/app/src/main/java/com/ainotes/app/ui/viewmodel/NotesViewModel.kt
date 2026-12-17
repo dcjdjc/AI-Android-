@@ -1,9 +1,13 @@
 package com.ainotes.app.ui.viewmodel
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ainotes.app.data.ai.AiAssistantService
+import com.ainotes.app.data.ai.ImageEncoder
 import com.ainotes.app.data.local.AiConfig
 import com.ainotes.app.data.local.AiSettingsStore
 import com.ainotes.app.data.local.NoteEntity
@@ -202,6 +206,70 @@ class NotesViewModel(
                             isAiBusy = false,
                             aiPreviewTitle = "AI 笔记整理结果",
                             aiPreviewContent = organized,
+                            aiPreviewCanReplace = true
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _editorState.update {
+                        it.copy(isAiBusy = false, statusMessage = error.message)
+                    }
+                }
+            )
+        }
+    }
+
+    fun recognizeHandwriting(context: Context, imageUri: Uri) {
+        viewModelScope.launch {
+            _editorState.update { it.copy(isAiBusy = true, statusMessage = null) }
+            val encodeResult = ImageEncoder.encodeUriToJpegBase64(context, imageUri)
+            val base64 = encodeResult.getOrElse { error ->
+                _editorState.update {
+                    it.copy(isAiBusy = false, statusMessage = error.message)
+                }
+                return@launch
+            }
+
+            val aiResult = aiService.recognizeHandwritingFromImage(base64)
+            aiResult.fold(
+                onSuccess = { recognizedText ->
+                    _editorState.update {
+                        it.copy(
+                            isAiBusy = false,
+                            aiPreviewTitle = "AI 手写笔记识别结果",
+                            aiPreviewContent = recognizedText,
+                            aiPreviewCanReplace = true
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _editorState.update {
+                        it.copy(isAiBusy = false, statusMessage = error.message)
+                    }
+                }
+            )
+        }
+    }
+
+    fun recognizeHandwritingBitmap(bitmap: Bitmap) {
+        viewModelScope.launch {
+            _editorState.update { it.copy(isAiBusy = true, statusMessage = null) }
+            val encodeResult = ImageEncoder.encodeBitmapToJpegBase64(bitmap)
+            val base64 = encodeResult.getOrElse { error ->
+                _editorState.update {
+                    it.copy(isAiBusy = false, statusMessage = error.message)
+                }
+                return@launch
+            }
+
+            val aiResult = aiService.recognizeHandwritingFromImage(base64)
+            aiResult.fold(
+                onSuccess = { recognizedText ->
+                    _editorState.update {
+                        it.copy(
+                            isAiBusy = false,
+                            aiPreviewTitle = "AI 手写笔记识别结果",
+                            aiPreviewContent = recognizedText,
                             aiPreviewCanReplace = true
                         )
                     }
